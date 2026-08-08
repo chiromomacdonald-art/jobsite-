@@ -1,372 +1,197 @@
-// ---------- STATE ----------
-let allJobs = [];
-let companies = [];
-let favorites = new Set(JSON.parse(localStorage.getItem('agrijobhub_favorites') || '[]'));
-let currentFilters = { q: '', category: '', location: '', type: '' };
-let currentSort = 'recent';
-let showingFavoritesOnly = false;
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AgriJobHub Malawi — Careers in Agriculture, Economics &amp; Agribusiness</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,600;1,9..144,500&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
 
-// ---------- API HELPERS ----------
-async function fetchJSON(url, options) {
-  const res = await fetch(url, options);
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({}));
-    throw new Error(body.error || `Request failed: ${res.status}`);
-  }
-  return res.json();
-}
+<header>
+  <div class="wrap header-row">
+    <div class="logo">
+      <svg class="logo-mark" viewBox="0 0 34 34" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <rect width="34" height="34" rx="3" fill="#20402A"/>
+        <path d="M17 26V13" stroke="#D6A231" stroke-width="2" stroke-linecap="round"/>
+        <path d="M17 13C17 13 11 13 11 8C11 8 17 7 17 13Z" fill="#D6A231"/>
+        <path d="M17 16C17 16 23 16 23 11C23 11 17 10 17 16Z" fill="#EEF0E3"/>
+        <rect x="7" y="26" width="20" height="2" rx="1" fill="#EEF0E3"/>
+      </svg>
+      <span class="logo-text display">Agri<em>Job</em>Hub <small>Malawi</small></span>
+    </div>
+    <nav>
+      <a href="#listings">Find jobs</a>
+      <a href="#companies">Companies</a>
+      <a href="#resources">Resources</a>
+      <a href="#" id="nav-favorites">Saved (<span id="fav-count">0</span>)</a>
+    </nav>
+    <button class="header-cta" id="post-job-btn">Post a job</button>
+  </div>
+</header>
 
-function buildQuery(params) {
-  const usp = new URLSearchParams();
-  Object.entries(params).forEach(([k, v]) => { if (v) usp.set(k, v); });
-  return usp.toString();
-}
-
-// ---------- INIT ----------
-async function init() {
-  wireEvents();
-  const [jobs, companyList, resources, locations] = await Promise.all([
-    fetchJSON('/api/jobs'),
-    fetchJSON('/api/companies'),
-    fetchJSON('/api/resources'),
-    fetchJSON('/api/locations')
-  ]);
-  allJobs = jobs;
-  companies = companyList;
-
-  document.getElementById('stat-jobs').textContent = allJobs.length;
-  document.getElementById('stat-companies').textContent = companies.length;
-  document.getElementById('fav-count').textContent = favorites.size;
-
-  buildHeroRows(allJobs);
-  buildLocationOptions(locations);
-  buildCategoryPills();
-  buildCompanies(companies);
-  buildResources(resources);
-  await refreshJobs();
-}
-
-// ---------- HERO CHART ----------
-function buildHeroRows(jobs) {
-  const cats = ['Agriculture', 'Economics', 'Agribusiness', 'Business Administration'];
-  const container = document.getElementById('hero-rows');
-  container.innerHTML = '';
-  cats.forEach((cat, i) => {
-    const count = jobs.filter((j) => j.category === cat).length;
-    const pct = 30 + count * 14;
-    const bar = document.createElement('div');
-    bar.className = 'row-bar';
-    bar.style.height = pct + '%';
-    bar.style.animationDelay = i * 90 + 'ms';
-    bar.innerHTML = `<span>${cat.split(' ')[0]}</span>`;
-    container.appendChild(bar);
-  });
-}
-
-function buildLocationOptions(locations) {
-  const sel = document.getElementById('filter-location');
-  locations.forEach((loc) => {
-    const opt = document.createElement('option');
-    opt.value = loc;
-    opt.textContent = loc;
-    sel.appendChild(opt);
-  });
-}
-
-function buildCategoryPills() {
-  const cats = ['All', 'Agriculture', 'Economics', 'Agribusiness', 'Business Administration'];
-  const wrap = document.getElementById('category-pills');
-  wrap.innerHTML = '';
-  cats.forEach((cat) => {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'pill' + (cat === 'All' ? ' active' : '');
-    btn.textContent = cat;
-    btn.dataset.cat = cat === 'All' ? '' : cat;
-    btn.addEventListener('click', () => {
-      document.querySelectorAll('.pill').forEach((p) => p.classList.remove('active'));
-      btn.classList.add('active');
-      currentFilters.category = btn.dataset.cat;
-      document.getElementById('filter-category').value = btn.dataset.cat;
-      showingFavoritesOnly = false;
-      refreshJobs();
-    });
-    wrap.appendChild(btn);
-  });
-}
-
-function catClass(cat) {
-  if (cat === 'Economics') return 'economics';
-  if (cat === 'Agribusiness') return 'agribusiness';
-  if (cat === 'Business Administration') return 'business';
-  return '';
-}
-
-function formatSalary(job) {
-  const amount = job.salary || 0;
-  if (!amount) return 'Salary not disclosed';
-  return `MWK ${amount.toLocaleString()}/mo`;
-}
-
-function formatPosted(days) {
-  if (days === 0) return 'Today';
-  if (days === 1) return '1 day ago';
-  return `${days} days ago`;
-}
-
-// ---------- FETCH + RENDER JOBS ----------
-async function refreshJobs() {
-  showingFavoritesOnly = false;
-  const query = buildQuery({ ...currentFilters, sort: currentSort });
-  const jobs = await fetchJSON('/api/jobs' + (query ? `?${query}` : ''));
-  allJobs = mergeJobLists(allJobs, jobs);
-  renderJobGrid(jobs, { emptyMessage: true });
-}
-
-function mergeJobLists(existing, incoming) {
-  const map = new Map(existing.map((j) => [j.id, j]));
-  incoming.forEach((j) => map.set(j.id, j));
-  return [...map.values()];
-}
-
-function renderJobGrid(jobs, opts = {}) {
-  const grid = document.getElementById('job-grid');
-  const count = document.getElementById('result-count');
-  count.textContent = `${jobs.length} role${jobs.length !== 1 ? 's' : ''} found`;
-
-  grid.innerHTML = '';
-
-  if (jobs.length === 0) {
-    const empty = document.createElement('div');
-    empty.className = 'empty-state';
-    empty.style.gridColumn = '1/-1';
-    if (opts.emptyMessage) {
-      empty.innerHTML = `<h3>No roles match those filters</h3><p>Try a broader keyword or clear a filter or two.</p><button class="clear-filters" id="clear-filters-btn">Clear all filters</button>`;
-    } else {
-      empty.innerHTML = `<h3>No saved jobs yet</h3><p>Tap the star on any listing to save it here.</p>`;
-    }
-    grid.appendChild(empty);
-    const clearBtn = document.getElementById('clear-filters-btn');
-    if (clearBtn) clearBtn.addEventListener('click', clearFilters);
-    return;
-  }
-
-  jobs.forEach((job) => {
-    const card = document.createElement('button');
-    card.type = 'button';
-    card.className = 'job-card';
-    card.setAttribute('data-id', job.id);
-    card.innerHTML = `
-      <div class="job-card-top">
-        <span class="job-cat ${catClass(job.category)}">${job.category}</span>
-        <span class="fav-btn ${favorites.has(job.id) ? 'active' : ''}" data-fav="${job.id}" role="button" aria-label="Save job">${favorites.has(job.id) ? '★' : '☆'}</span>
+<section class="hero">
+  <div class="wrap hero-grid">
+    <div>
+      <div class="eyebrow">Careers across Malawi's field and market economy</div>
+      <h1>Where <span class="accent">agriculture</span> meets economics, agribusiness &amp; management — in Malawi.</h1>
+      <p class="hero-sub">AgriJobHub Malawi gathers open roles across farming operations, agricultural economics, agribusiness, and business administration — from Lilongwe to Blantyre, Mzuzu to Zomba.</p>
+      <div class="stat-row">
+        <div class="stat"><b id="stat-jobs">0</b><span>Open roles</span></div>
+        <div class="stat"><b id="stat-companies">0</b><span>Hiring companies</span></div>
+        <div class="stat"><b>4</b><span>Job categories</span></div>
       </div>
-      <div class="job-title">${job.title}</div>
-      <div class="job-meta"><span>${job.company}</span>&nbsp;·&nbsp;<span>${job.location}</span>&nbsp;·&nbsp;<span>${job.type}</span></div>
-      <div class="job-desc">${job.desc}</div>
-      <div class="job-card-bottom">
-        <span class="job-salary">${formatSalary(job)}</span>
-        <span class="job-posted">${formatPosted(job.postedDaysAgo)}</span>
+    </div>
+    <div class="field-chart" aria-hidden="true">
+      <div class="field-chart-label"><span>HIRING DEMAND BY SECTOR</span><span>THIS QUARTER</span></div>
+      <div class="rows" id="hero-rows"></div>
+    </div>
+  </div>
+</section>
+
+<div class="search-panel">
+  <div class="wrap">
+    <form class="search-form" id="search-form">
+      <input type="text" id="q" placeholder="Job title, keyword, or company">
+      <select id="filter-category">
+        <option value="">All categories</option>
+        <option value="Agriculture">Agriculture</option>
+        <option value="Economics">Economics</option>
+        <option value="Agribusiness">Agribusiness</option>
+        <option value="Business Administration">Business Administration</option>
+      </select>
+      <select id="filter-location">
+        <option value="">All locations</option>
+      </select>
+      <select id="filter-type">
+        <option value="">Any job type</option>
+        <option value="Full-time">Full-time</option>
+        <option value="Part-time">Part-time</option>
+        <option value="Internship">Internship</option>
+      </select>
+      <button type="submit">Search</button>
+    </form>
+    <div class="category-pills" id="category-pills"></div>
+  </div>
+</div>
+
+<section class="listings" id="listings">
+  <div class="wrap">
+    <div class="listings-head">
+      <h2>Open roles</h2>
+      <div style="display:flex; align-items:center; gap:14px;">
+        <span class="result-count" id="result-count"></span>
+        <select class="sort-select" id="sort-select">
+          <option value="recent">Newest first</option>
+          <option value="salary-high">Salary: high to low</option>
+          <option value="salary-low">Salary: low to high</option>
+        </select>
       </div>
-    `;
-    card.addEventListener('click', (e) => {
-      if (e.target.closest('[data-fav]')) return;
-      openModal(job);
-    });
-    grid.appendChild(card);
-  });
+    </div>
+    <div class="job-grid" id="job-grid"></div>
+  </div>
+</section>
 
-  grid.querySelectorAll('[data-fav]').forEach((star) => {
-    star.addEventListener('click', (e) => {
-      e.stopPropagation();
-      toggleFavorite(parseInt(star.dataset.fav, 10), jobs);
-    });
-  });
-}
+<section class="companies" id="companies">
+  <div class="wrap">
+    <div class="section-head">
+      <div class="eyebrow">Who's hiring</div>
+      <h2>Featured employers in Malawi</h2>
+    </div>
+    <div class="company-grid" id="company-grid"></div>
+  </div>
+</section>
 
-function toggleFavorite(id, currentList) {
-  if (favorites.has(id)) favorites.delete(id);
-  else favorites.add(id);
-  localStorage.setItem('agrijobhub_favorites', JSON.stringify([...favorites]));
-  document.getElementById('fav-count').textContent = favorites.size;
-  if (showingFavoritesOnly) {
-    showFavorites();
-  } else {
-    renderJobGrid(currentList, { emptyMessage: true });
-  }
-}
+<section class="resources" id="resources">
+  <div class="wrap">
+    <div class="section-head">
+      <div class="eyebrow">Field notes</div>
+      <h2>Resources &amp; industry reads</h2>
+    </div>
+    <div class="resource-grid" id="resource-grid"></div>
+  </div>
+</section>
 
-function clearFilters() {
-  currentFilters = { q: '', category: '', location: '', type: '' };
-  document.getElementById('q').value = '';
-  document.getElementById('filter-category').value = '';
-  document.getElementById('filter-location').value = '';
-  document.getElementById('filter-type').value = '';
-  document.querySelectorAll('.pill').forEach((p) => p.classList.remove('active'));
-  const allPill = document.querySelector('.pill[data-cat=""]');
-  if (allPill) allPill.classList.add('active');
-  refreshJobs();
-}
+<section class="cta-band">
+  <div class="wrap">
+    <h2>Never miss an opening</h2>
+    <p>Get a weekly digest of new agriculture, economics, agribusiness, and management roles in Malawi.</p>
+    <form id="alert-form" style="display:flex; gap:8px; justify-content:center; flex-wrap:wrap;">
+      <input type="email" required placeholder="you@email.com" style="padding:12px 14px; border-radius:2px; border:none; min-width:260px;">
+      <button type="submit" class="btn-primary">Get job alerts</button>
+    </form>
+    <p class="apply-confirm" id="alert-confirm" style="color:var(--wheat); margin-top:10px;">You're subscribed. Watch your inbox.</p>
+  </div>
+</section>
 
-function showFavorites() {
-  showingFavoritesOnly = true;
-  const favJobs = allJobs.filter((j) => favorites.has(j.id));
-  renderJobGrid(favJobs, { emptyMessage: false });
-  document.getElementById('listings').scrollIntoView({ behavior: 'smooth' });
-}
+<footer>
+  <div class="wrap footer-row">
+    <span class="footer-note">© 2026 AgriJobHub Malawi</span>
+    <div class="footer-links">
+      <a href="#listings">Find jobs</a>
+      <a href="#companies">Companies</a>
+      <a href="#resources">Resources</a>
+    </div>
+  </div>
+</footer>
 
-// ---------- MODAL: job details ----------
-function openModal(job) {
-  document.getElementById('modal-cat').textContent = job.category;
-  document.getElementById('modal-cat').className = 'job-cat ' + catClass(job.category);
-  document.getElementById('modal-title').textContent = job.title;
-  document.getElementById('modal-meta').innerHTML = `<span>${job.company}</span>&nbsp;·&nbsp;<span>${job.location}</span>&nbsp;·&nbsp;<span>${job.type}</span>&nbsp;·&nbsp;<span>${formatSalary(job)}</span>`;
-  document.getElementById('modal-desc').textContent = job.desc;
-  const reqList = document.getElementById('modal-reqs');
-  reqList.innerHTML = '';
-  (job.reqs || []).forEach((r) => {
-    const li = document.createElement('li');
-    li.textContent = r;
-    reqList.appendChild(li);
-  });
-  document.getElementById('modal-apply-confirm').classList.remove('show');
-  const saveBtn = document.getElementById('modal-save');
-  saveBtn.textContent = favorites.has(job.id) ? 'Saved ✓' : 'Save job';
-  saveBtn.onclick = () => {
-    toggleFavorite(job.id, allJobs);
-    saveBtn.textContent = favorites.has(job.id) ? 'Saved ✓' : 'Save job';
-  };
-  document.getElementById('modal-apply').onclick = () => {
-    document.getElementById('modal-apply-confirm').classList.add('show');
-  };
-  document.getElementById('modal-overlay').classList.add('open');
-}
-
-function closeModal() {
-  document.getElementById('modal-overlay').classList.remove('open');
-}
-
-// ---------- COMPANIES / RESOURCES ----------
-function buildCompanies(list) {
-  const grid = document.getElementById('company-grid');
-  grid.innerHTML = '';
-  list.forEach((c) => {
-    const card = document.createElement('div');
-    card.className = 'company-card';
-    card.innerHTML = `
-      <div class="company-mark" style="background:${c.color}">${c.initials}</div>
-      <h3>${c.name}</h3>
-      <p>${c.blurb}</p>
-      <span class="company-openings">${c.openings} open role${c.openings !== 1 ? 's' : ''}</span>
-    `;
-    grid.appendChild(card);
-  });
-}
-
-function buildResources(list) {
-  const grid = document.getElementById('resource-grid');
-  grid.innerHTML = '';
-  list.forEach((r) => {
-    const card = document.createElement('div');
-    card.className = 'resource-card';
-    card.innerHTML = `
-      <div class="resource-strip"></div>
-      <div class="resource-body">
-        <span class="resource-cat">${r.cat}</span>
-        <h3>${r.title}</h3>
-        <p>${r.excerpt}</p>
-        <span class="resource-meta">${r.meta}</span>
+<!-- Post-a-job modal -->
+<div class="modal-overlay" id="post-overlay">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="post-title">
+    <button class="modal-close" id="post-close" aria-label="Close">&times;</button>
+    <h2 id="post-title">Post a job</h2>
+    <form id="post-form" style="margin-top:16px; display:flex; flex-direction:column; gap:12px;">
+      <input required name="title" placeholder="Job title" style="padding:11px 13px; border:1px solid var(--line); border-radius:2px;">
+      <input required name="company" placeholder="Company name" style="padding:11px 13px; border:1px solid var(--line); border-radius:2px;">
+      <input required name="location" placeholder="Location (e.g. Lilongwe)" style="padding:11px 13px; border:1px solid var(--line); border-radius:2px;">
+      <div style="display:flex; gap:10px;">
+        <select name="category" required style="flex:1; padding:11px 13px; border:1px solid var(--line); border-radius:2px;">
+          <option value="">Category</option>
+          <option value="Agriculture">Agriculture</option>
+          <option value="Economics">Economics</option>
+          <option value="Agribusiness">Agribusiness</option>
+          <option value="Business Administration">Business Administration</option>
+        </select>
+        <select name="type" required style="flex:1; padding:11px 13px; border:1px solid var(--line); border-radius:2px;">
+          <option value="">Job type</option>
+          <option value="Full-time">Full-time</option>
+          <option value="Part-time">Part-time</option>
+          <option value="Internship">Internship</option>
+        </select>
       </div>
-    `;
-    grid.appendChild(card);
-  });
-}
+      <input name="salary" type="number" placeholder="Monthly salary in MWK (optional)" style="padding:11px 13px; border:1px solid var(--line); border-radius:2px;">
+      <textarea name="desc" placeholder="Role description" rows="3" style="padding:11px 13px; border:1px solid var(--line); border-radius:2px; font-family:inherit;"></textarea>
+      <button type="submit" class="btn-primary">Publish listing</button>
+      <p class="apply-confirm" id="post-confirm">Listing published — it now appears in search results.</p>
+    </form>
+  </div>
+</div>
 
-// ---------- EVENTS ----------
-function wireEvents() {
-  document.getElementById('search-form').addEventListener('submit', (e) => {
-    e.preventDefault();
-    currentFilters.q = document.getElementById('q').value;
-    currentFilters.category = document.getElementById('filter-category').value;
-    currentFilters.location = document.getElementById('filter-location').value;
-    currentFilters.type = document.getElementById('filter-type').value;
-    document.querySelectorAll('.pill').forEach((p) => p.classList.remove('active'));
-    const match = [...document.querySelectorAll('.pill')].find((p) => p.dataset.cat === currentFilters.category);
-    if (match) match.classList.add('active');
-    refreshJobs();
-    document.getElementById('listings').scrollIntoView({ behavior: 'smooth' });
-  });
+<!-- Job details modal -->
+<div class="modal-overlay" id="modal-overlay">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <button class="modal-close" id="modal-close" aria-label="Close">&times;</button>
+    <span class="job-cat" id="modal-cat"></span>
+    <h2 id="modal-title" style="margin-top:10px;"></h2>
+    <div class="job-meta" id="modal-meta"></div>
+    <div class="modal-section">
+      <h4>About the role</h4>
+      <p id="modal-desc"></p>
+    </div>
+    <div class="modal-section">
+      <h4>What you'll need</h4>
+      <ul id="modal-reqs"></ul>
+    </div>
+    <div class="modal-actions">
+      <button class="btn-primary" id="modal-apply">Apply now</button>
+      <button class="btn-secondary" id="modal-save">Save job</button>
+    </div>
+    <p class="apply-confirm" id="modal-apply-confirm">Application started — check your email to finish up.</p>
+  </div>
+</div>
 
-  document.getElementById('sort-select').addEventListener('change', (e) => {
-    currentSort = e.target.value;
-    refreshJobs();
-  });
-
-  document.getElementById('modal-close').addEventListener('click', closeModal);
-  document.getElementById('modal-overlay').addEventListener('click', (e) => {
-    if (e.target.id === 'modal-overlay') closeModal();
-  });
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
-      closeModal();
-      closePostModal();
-    }
-  });
-
-  document.getElementById('nav-favorites').addEventListener('click', (e) => {
-    e.preventDefault();
-    showFavorites();
-  });
-
-  document.getElementById('alert-form').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const input = e.target.querySelector('input[type="email"]');
-    try {
-      await fetchJSON('/api/alerts', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: input.value })
-      });
-      document.getElementById('alert-confirm').classList.add('show');
-      e.target.reset();
-    } catch (err) {
-      alert(err.message);
-    }
-  });
-
-  // Post-a-job modal
-  document.getElementById('post-job-btn').addEventListener('click', () => {
-    document.getElementById('post-overlay').classList.add('open');
-  });
-  document.getElementById('post-close').addEventListener('click', closePostModal);
-  document.getElementById('post-overlay').addEventListener('click', (e) => {
-    if (e.target.id === 'post-overlay') closePostModal();
-  });
-  document.getElementById('post-form').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const form = e.target;
-    const data = Object.fromEntries(new FormData(form).entries());
-    try {
-      await fetchJSON('/api/jobs', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(data)
-      });
-      document.getElementById('post-confirm').classList.add('show');
-      form.reset();
-      await refreshJobs();
-      setTimeout(() => {
-        closePostModal();
-        document.getElementById('post-confirm').classList.remove('show');
-      }, 1400);
-    } catch (err) {
-      alert(err.message);
-    }
-  });
-}
-
-function closePostModal() {
-  document.getElementById('post-overlay').classList.remove('open');
-}
-
-init();
+<script src="/app.js"></script>
+</body>
+</html>

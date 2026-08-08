@@ -1,19 +1,26 @@
-{
-  "name": "agrijobhub-malawi",
-  "version": "1.0.0",
-  "description": "AgriJobHub Malawi - job board for agriculture, economics, agribusiness, and business administration roles in Malawi.",
-  "main": "server.js",
-  "scripts": {
-    "start": "node server.js",
-    "dev": "nodemon server.js"
+[
+  {
+    "cat": "Economics",
+    "title": "How to read Malawi's monthly agricultural market bulletin",
+    "excerpt": "A quick guide to the maize, tobacco, and export-crop price data that shapes rural incomes and policy decisions.",
+    "meta": "6 min read"
   },
-  "engines": {
-    "node": ">=18.0.0"
+  {
+    "cat": "Careers",
+    "title": "Breaking into agribusiness without a farm background",
+    "excerpt": "Three career paths — trade analysis, value-chain finance, and logistics — that value business skills over acreage.",
+    "meta": "5 min read"
   },
-  "dependencies": {
-    "express": "^4.19.2"
+  {
+    "cat": "Agriculture",
+    "title": "What agronomist roles pay across Malawi's regions",
+    "excerpt": "A look at compensation trends for extension officers and precision-agriculture roles in the Central, Southern, and Northern regions.",
+    "meta": "7 min read"
   },
-  "devDependencies": {
-    "nodemon": "^3.1.4"
+  {
+    "cat": "Management",
+    "title": "Managing a seasonal tobacco or sugar-estate workforce",
+    "excerpt": "HR practices from operations that scale up crews sharply during planting and crushing season.",
+    "meta": "8 min read"
   }
-}
+]
